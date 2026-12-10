@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>ऋषिराज</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden;background:#1d2b36;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;top:10px;left:10px;background:#000a;padding:10px 14px;border-radius:12px;line-height:1.6}
+#map{position:fixed;top:10px;right:10px;width:120px;height:120px;border-radius:12px;background:#000a}
+.pad{position:fixed;bottom:16px;display:flex;gap:10px}
+.pad button{width:72px;height:72px;border-radius:50%;border:2px solid #fff8;background:#0007;color:#fff;font-size:24px;touch-action:none}
+ #acts{position:fixed;right:12px;bottom:110px;display:flex;flex-direction:column;gap:10px}
+#acts button{width:56px;height:56px;border-radius:16px;border:1px solid #fff6;background:#000a;color:#fff;font-size:24px}
+#task{position:fixed;left:10px;right:80px;top:140px;background:#b8452ee6;padding:8px 12px;border-radius:10px;font-size:14px;width:fit-content}
+#screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#101a24e6;text-align:center;padding:20px}
+#screen[hidden]{display:none}
+h1{font-size:clamp(3rem,14vw,6rem);color:#ffc93c;text-shadow:0 6px 0 #b8452e}
+#go{font:700 1.3rem system-ui;padding:14px 44px;border:0;border-radius:40px;background:#ffc93c;color:#17324d}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">₹<b id="money">0</b><br>🔧 <b id="hp">100</b>% ⛽ <b id="fuel">100</b>%<br>🚀 <b id="spd">0</b></div>
+<div id="task"></div>
+<div id="acts"><button id="exit">🚪</button><button id="horn">📢</button><button data-k="h">🅿️</button><button id="hill">⛰️</button></div>
+<canvas id="map" width="120" height="120"></canvas>
+<div class="pad" style="left:16px"><button data-k="l">◀</button><button data-k="r">▶</button></div>
+<div class="pad" style="right:16px"><button data-k="d" style="background:#c0392bcc">ब्रेक</button><button data-k="u" style="background:#27ae60cc">गैस</button></div>
+<div id="screen">
+  <h1>ऋषिराज</h1>
+  <p id="msg">◀ ▶ मोड़ो, गैस और ब्रेक दबाओ। 🅿️ हैंडब्रेक, 📢 हॉर्न।<br>🚪 गाड़ी से उतरो या बैठो। ⛰️ हिल क्लाइंब।<br>लाल पट्टी में लिखा टास्क पूरा करके पैसे कमाओ।</p>
+  <button id="go">गाड़ी चलाओ</button>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),g=cv.getContext('2d'),mg=$('map').getContext('2d');
+const N=8,S=500,W=N*S,rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+let vw,vh,zoom,p,cars,people,goal,money,hp,hit,run=false,last=0;
+const key={};
+
+const blocks=[];
+for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+  const x=i*S+95,y=j*S+95,park=(i*3+j)%7===2,list=[];
+  if(!park)for(let a=0;a<2;a++)for(let b=0;b<2;b++)
+    list.push({x:x+a*160+8,y:y+b*160+8,w:134,h:134,t:rnd(.06,.17),c:pick([12,35,200,265,160,340])});
+  blocks.push({x,y,park,list});
+}
+
+function reset(){
+  p={x:S,y:S-32,a:0,v:0};money=0;hp=100;hit=0;fuel=100;me=null;hill=null;jobs=0;
+  cars=Array.from({length:60},()=>{
+    const [dx,dy]=pick([[1,0],[-1,0],[0,1],[0,-1]]),road=(1+(Math.random()*(N-1)|0))*S,pos=rnd(0,W);
+    return{dx,dy,x:dx?pos:road+dy*32,y:dy?pos:road-dx*32,s:rnd(90,170),c:pick(['#e74c3c','#3498db','#f5f5f5','#2ecc71','#9b59b6','#222'])};
+  }).filter(c=>Math.hypot(c.x-p.x,c.y-p.y)>200);
+  people=Array.from({length:140},()=>{
+    const b=pick(blocks);
+    return{b,t:rnd(0,1320),s:rnd(25,45),c:pick(['#e91e63','#ff9800','#00bcd4','#673ab7','#fff']),x:0,y:0};
+  });
+  newTask();
+}
+const pump={x:S*3,y:S*2+250};
+let fuel,me,hill,jobs;
+function spot(){let q;do q={x:(Math.random()*N|0)*S+81,y:(Math.random()*N|0)*S+250};while(Math.hypot(q.x-p.x,q.y-p.y)<600);return q}
+function newTask(){goal={...spot(),type:jobs%2?'parcel':'ride',step:0}}
+function say(){
+  const t=goal.type==='ride'?(goal.step?'सवारी को 🏁 तक छोड़ो और रुको':'🙋 सवारी के पास गाड़ी रोको'):(goal.step?'पैकेट 🏠 पर पैदल पहुँचाओ (🚪 से उतरो)':'📦 के पास उतरकर पैकेट उठाओ');
+  $('task').textContent=fuel<25?'⛽ पेट्रोल कम है! पंप पर रुको':t;
+}
+function tasks(){
+  const a=me||p,near=Math.hypot(goal.x-a.x,goal.y-a.y)<75;
+  const ok=goal.type==='ride'?!me&&Math.abs(p.v)<25:!!me;
+  if(near&&ok){
+    if(!goal.step)goal={...spot(),type:goal.type,step:1};
+    else{money+=goal.type==='ride'?150:200;jobs++;newTask()}
+  }
+  if(!me&&Math.abs(p.v)<25&&Math.hypot(pump.x-p.x,pump.y-p.y)<90){fuel=100;hp=100}
+  say();
+}
+const solid=(x,y,r)=>x<-80||y<-80||x>W+80||y>W+80||blocks.some(b=>b.list.some(h=>x>h.x-r&&x<h.x+h.w+r&&y>h.y-r&&y<h.y+h.h+r));
+function ground(x){const k=Math.min(1,x/700);return vh*.62-(Math.sin(x/170)*65+Math.sin(x/71)*22)*k}
+function hillStep(dt){
+  const h=hill,slope=(ground(h.x+20)-ground(h.x-20))/40;
+  if(fuel>0&&key.u){h.v+=330*dt;fuel=Math.max(0,fuel-4*dt)}
+  if(key.d)h.v-=330*dt;
+  h.v=(h.v+slope*420*dt)*Math.pow(.7,dt);
+  h.x=Math.max(0,h.x+h.v*dt);if(!h.x)h.v=0;
+  while(h.x>h.next){money+=20;h.next+=300}
+  if(fuel<=0&&Math.abs(h.v)<15){hill=null;fuel=30}
+  $('task').textContent='⛰️ पहाड़ चढ़ो: '+(h.x/20|0)+' मीटर (⛰️ से शहर लौटो)';
+}
+function hillDraw(){
+  g.setTransform(1,0,0,1,0,0);
+  const sky=g.createLinearGradient(0,0,0,vh);sky.addColorStop(0,'#4aa3df');sky.addColorStop(1,'#ffe0b0');box(0,0,vw,vh,sky);
+  const cam=hill.x-vw*.35;
+  quad([[0,vh],...Array.from({length:vw/20+2},(_,i)=>[i*20,vh*.5-Math.sin((i*20+cam*.3)/190)*70]),[vw,vh]],'#7f9c8f');
+  quad([[0,vh],...Array.from({length:vw/8+2},(_,i)=>[i*8,ground(cam+i*8)]),[vw,vh]],'#6b4a2b');
+  g.strokeStyle='#4caf50';g.lineWidth=12;g.beginPath();for(let x=0;x<vw+8;x+=8)g.lineTo(x,ground(cam+x));g.stroke();
+  g.font='28px serif';g.textAlign='center';
+  for(let x=hill.next;x<cam+vw;x+=300)g.fillText('🪙',x-cam,ground(x)-30);
+  const y=ground(hill.x),a=Math.atan((ground(hill.x+22)-ground(hill.x-22))/44);
+  g.save();g.translate(hill.x-cam,y-6);g.rotate(a);
+  box(-36,-30,72,20,'#ff7a00',8);box(-18,-48,34,22,'#ff7a00',8);box(-12,-43,22,13,'#bfe6ff',3);
+  for(const x of [-24,24]){box(x-13,-19,26,26,'#111',13);box(x-5,-11,10,10,'#ccc',5)}
+  g.restore();
+}
+
+function update(dt){
+  if(me){
+    me.a+=((key.r?1:0)-(key.l?1:0))*3*dt;
+    const v=key.u?110:key.d?-70:0,x=me.x+Math.cos(me.a)*v*dt,y=me.y+Math.sin(me.a)*v*dt;
+    if(!solid(x,y,7)){me.x=x;me.y=y}
+    p.v=0;
+  }else{
+    if(key.u&&fuel>0){p.v+=260*dt;fuel=Math.max(0,fuel-1.1*dt)}
+    if(key.d)p.v-=(p.v>0?450:150)*dt;
+    p.v*=Math.pow(key.h?.03:.6,dt);
+    p.v=Math.max(-120,Math.min(380,p.v));
+    p.a+=((key.r?1:0)-(key.l?1:0))*(key.h?4:2.7)*dt*Math.max(-1,Math.min(1,p.v/110));
+    const nx=p.x+Math.cos(p.a)*p.v*dt,ny=p.y+Math.sin(p.a)*p.v*dt;
+    if(solid(nx,ny,14))crash();else{p.x=nx;p.y=ny}
+    if(fuel<=0&&Math.abs(p.v)<5)fuel=10;
+  }
+  hit-=dt;
+  for(const c of cars){
+    const ahead=o=>{const f=(o.x-c.x)*c.dx+(o.y-c.y)*c.dy,side=Math.abs((o.x-c.x)*c.dy-(o.y-c.y)*c.dx);return f>0&&f<80&&side<28};
+    if(!ahead(p)&&!cars.some(o=>o!==c&&o.dx===c.dx&&o.dy===c.dy&&ahead(o))){c.x+=c.dx*c.s*dt;c.y+=c.dy*c.s*dt}
+    c.x=(c.x+W+160)%(W+160);c.y=(c.y+W+160)%(W+160);
+    if(Math.hypot(c.x-p.x,c.y-p.y)<38)crash();
+  }
+  for(const q of people){
+    q.t=(q.t+q.s*dt)%1320;
+    const L=330,t=q.t%L,e=q.t/L|0,x0=q.b.x-14,y0=q.b.y-14,len=338,k=t/L*len;
+    q.x=x0+[k,len,len-k,0][e];q.y=y0+[0,k,len,len-k][e];
+  }
+  tasks();
+  if(hp<=0){run=false;$('msg').textContent='गाड़ी खराब हो गई! आपकी कमाई: ₹'+money;$('go').textContent='फिर से चलाओ';$('screen').hidden=false}
+}
+function crash(){
+  if(hit<=0&&Math.abs(p.v)>50){hp=Math.max(0,hp-10);hit=1}
+  p.v*=-.35;
+}
+
+function box(x,y,w,h,c,r=0){g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function car(x,y,a,c){
+  g.save();g.translate(x,y);g.rotate(a);
+  box(-24,-10,54,28,'#0005',8);
+  for(const [wx,wy] of [[-18,-16],[10,-16],[-18,10],[10,10]])box(wx,wy,11,6,'#111',2);
+  box(-26,-13,52,26,c,9);
+  box(-12,-10,26,20,'#17324d',5);box(-8,-9,14,18,c,3);
+  box(23,-10,4,6,'#fff6a0');box(23,4,4,6,'#fff6a0');box(-27,-10,3,6,'#f22');box(-27,4,3,6,'#f22');
+  g.restore();
+}
+function quad(pts,c){g.fillStyle=c;g.beginPath();pts.forEach(q=>g.lineTo(q[0],q[1]));g.fill()}
+
+function draw(time){
+  g.setTransform(1,0,0,1,0,0);box(0,0,vw,vh,'#6ab04c');
+  g.translate(vw/2,vh/2);g.scale(zoom,zoom);const eye=me||p;g.translate(-eye.x,-eye.y);
+  box(-95,-95,W+190,W+190,'#3d434a');
+  g.strokeStyle='#ffd54a';g.lineWidth=3;g.setLineDash([24,22]);g.beginPath();
+  for(let i=0;i<=N;i++){g.moveTo(i*S,-70);g.lineTo(i*S,W+70);g.moveTo(-70,i*S);g.lineTo(W+70,i*S)}
+  g.stroke();g.setLineDash([]);
+  for(const b of blocks){
+    box(b.x-25,b.y-25,360,360,'#c9c3b8',18);box(b.x,b.y,310,310,b.park?'#58a845':'#8f9490',10);
+    if(b.park)for(let i=0;i<9;i++){const x=b.x+55+i%3*100,y=b.y+55+(i/3|0)*100;box(x-24,y-18,56,56,'#0003',28);box(x-28,y-28,56,56,'#2e7d32',28);box(x-18,y-20,26,26,'#4caf50',13)}
+  }
+  g.fillStyle='#ffd600';g.globalAlpha=.45;g.beginPath();g.arc(goal.x,goal.y,45+Math.sin(time/200)*8,0,7);g.fill();g.globalAlpha=1;
+  g.font='40px serif';g.textAlign='center';g.textBaseline='middle';g.fillText(goal.type==='ride'?(goal.step?'🏁':'🙋'):(goal.step?'🏠':'📦'),goal.x,goal.y);
+  box(pump.x-30,pump.y-30,60,60,'#e53935',10);g.fillText('⛽',pump.x,pump.y);
+  for(const q of people){box(q.x-7,q.y-5,14,11,q.c,5);box(q.x-4,q.y-5,9,9,'#5d3a25',5)}
+  for(const c of cars)car(c.x,c.y,Math.atan2(c.dy,c.dx),c.c);
+  car(p.x,p.y,p.a,hit>0&&(time/90|0)%2?'#fff':'#ff7a00');
+  if(me){box(me.x-10,me.y-9,20,18,'#1565c0',8);box(me.x-6,me.y-6,12,12,'#6d4126',6);box(me.x+Math.cos(me.a)*13-3,me.y+Math.sin(me.a)*13-3,6,6,'#fff',3)}
+  const all=blocks.flatMap(b=>b.list).sort((a,b)=>Math.hypot(b.x-p.x,b.y-p.y)-Math.hypot(a.x-p.x,a.y-p.y));
+  for(const h of all){
+    const {x,y,w,c,t}=h,d=h.h,ox=(x+w/2-p.x)*t,oy=(y+d/2-p.y)*t;
+    const A=[x,y],B=[x+w,y],C=[x+w,y+d],D=[x,y+d],up=q=>[q[0]+ox,q[1]+oy];
+    if(oy>0)quad([A,B,up(B),up(A)],`hsl(${c} 35% 38%)`);else quad([D,C,up(C),up(D)],`hsl(${c} 35% 38%)`);
+    if(ox>0)quad([A,D,up(D),up(A)],`hsl(${c} 35% 48%)`);else quad([B,C,up(C),up(B)],`hsl(${c} 35% 48%)`);
+    box(x+ox,y+oy,w,d,`hsl(${c} 45% 66%)`,4);
+    box(x+ox+14,y+oy+14,w-28,d-28,`hsl(${c} 40% 57%)`,4);
+    box(x+ox+30,y+oy+30,34,26,'#dfe6e9',3);
+  }
+  g.setTransform(1,0,0,1,0,0);box(0,0,vw,vh,`rgba(15,20,70,${Math.max(0,Math.sin(time/30000))*.35})`);
+  mg.clearRect(0,0,120,120);
+  const m=v=>10+v/W*100;
+  mg.strokeStyle='#999';mg.beginPath();
+  for(let i=0;i<=N;i++){mg.moveTo(m(i*S),10);mg.lineTo(m(i*S),110);mg.moveTo(10,m(i*S));mg.lineTo(110,m(i*S))}
+  mg.stroke();
+  mg.fillStyle='#ffd600';mg.fillRect(m(goal.x)-4,m(goal.y)-4,8,8);
+  mg.fillStyle='#ff7a00';mg.fillRect(m((me||p).x)-3,m((me||p).y)-3,6,6);mg.fillStyle='#f33';mg.fillRect(m(pump.x)-3,m(pump.y)-3,6,6);
+}
+
+function loop(t){
+  const dt=Math.min((t-last)/1000,.04);last=t;
+  if(run){
+    if(hill)hillStep(dt);else update(dt);
+    $('money').textContent=money;$('hp').textContent=hp;$('fuel').textContent=fuel|0;$('spd').textContent=Math.abs((hill?hill.v:p.v)/3|0);
+  }
+  $('map').hidden=!!hill;
+  if(hill)hillDraw();else draw(t);requestAnimationFrame(loop);
+}
+function size(){cv.width=vw=innerWidth;cv.height=vh=innerHeight;zoom=Math.max(.6,Math.min(vw,vh)/620)}
+const map={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r',KeyW:'u',KeyS:'d',KeyA:'l',KeyD:'r',Space:'h'};
+addEventListener('keydown',e=>{if(map[e.code]){key[map[e.code]]=true;e.preventDefault()}});
+addEventListener('keyup',e=>{if(map[e.code])key[map[e.code]]=false});
+document.querySelectorAll('[data-k]').forEach(b=>{
+  b.onpointerdown=()=>key[b.dataset.k]=true;
+  b.onpointerup=b.onpointercancel=b.onpointerleave=()=>key[b.dataset.k]=false;
+});
+$('go').onclick=()=>{reset();run=true;$('screen').hidden=true;$('go').blur()};
+$('exit').onclick=()=>{
+  if(!run||hill)return;
+  if(me){if(Math.hypot(me.x-p.x,me.y-p.y)<60)me=null}
+  else if(Math.abs(p.v)<30){const x=p.x+Math.sin(p.a)*30,y=p.y-Math.cos(p.a)*30;me=solid(x,y,7)?{x:p.x,y:p.y,a:p.a}:{x,y,a:p.a};p.v=0}
+};
+$('hill').onclick=()=>{if(!run||me)return;if(hill){hill=null}else{hill={x:0,v:0,next:300};fuel=100;p.v=0}};
+let au;
+$('horn').onclick=()=>{au=au||new AudioContext();const o=au.createOscillator(),a=au.createGain();o.type='square';o.frequency.value=370;a.gain.value=.08;o.connect(a).connect(au.destination);o.start();o.stop(au.currentTime+.35)};
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('resize',size);
+size();reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
