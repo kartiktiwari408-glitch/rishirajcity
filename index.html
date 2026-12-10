@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NIDVIA CITY - GTA Style</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#0a0a0a;color:#fff;font-family:Arial;overflow:hidden}
+  #game{width:100vw;height:100vh;display:block;background:#1a2e1a}
+  #hud{position:fixed;top:10px;left:10px;z-index:10;background:rgba(0,0,0,0.7);padding:12px 16px;border-radius:12px;border:2px solid #00ff88}
+  #hud h2{color:#00ff88;font-size:18px}
+  #hud p{font-size:13px;margin-top:4px}
+  #controls{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.8);padding:10px 14px;border-radius:20px;font-size:13px;text-align:center;z-index:10}
+  .btn{position:fixed;bottom:80px;right:15px;z-index:10;background:#00ff88;color:#000;border:none;padding:14px 20px;border-radius:50px;font-weight:bold;font-size:16px}
+  #wanted{color:#ff3333;font-weight:bold}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <h2>🚗 NIDVIA CITY - GTA 3</h2>
+  <p>💰 Cash: ₹<span id="cash">500</span> | ⭐ Wanted: <span id="wanted">0</span></p>
+  <p>🚶 Mode: <span id="mode">CAR ME HO</span> | Speed: <span id="speed">0</span> km/h</p>
+</div>
+<div id="controls">
+  <b>PC:</b> W A S D = Chalao | SPACE = Brake | E = Car se Utro/Chadho<br>
+  <b>Mobile:</b> Neeche D-Pad se chalao
+</div>
+<button class="btn" onclick="toggleCar()">E - CAR</button>
+
+<script>
+const canvas=document.getElementById('game');
+const ctx=canvas.getContext('2d');
+canvas.width=window.innerWidth; canvas.height=window.innerHeight;
+
+let player={x:1000,y:1000,angle:0,speed:0,inCar:true,walkX:0,walkY:0};
+let car={x:1000,y:1000,angle:0,speed:0};
+let cash=500, wanted=0;
+let keys={};
+let buildings=[];
+let peoples=[];
+let coins=[];
+let police=[];
+
+// Sheher banao - Buildings
+for(let i=0;i<40;i++){
+  buildings.push({x:Math.random()*3000,y:Math.random()*3000,w:120+Math.random()*80,h:120+Math.random()*80,color:['#2b2b3a','#3a2b2b','#2b3a2b','#333','#444'][Math.floor(Math.random()*5)]});
+}
+// Log
+for(let i=0;i<30;i++) peoples.push({x:Math.random()*3000,y:Math.random()*3000});
+for(let i=0;i:20;i++){}
+for(let i=0;i<20;i++) coins.push({x:Math.random()*3000,y:Math.random()*3000,taken:false});
+
+window.addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function toggleCar(){
+  if(player.inCar){ player.inCar=false; player.x=car.x+40; player.y=car.y+40; document.getElementById('mode').innerText='PAIDAL CHAL RAHE HO'; }
+  else{
+    let d=Math.hypot(player.x-car.x, player.y-car.y);
+    if(d<80){ player.inCar=true; document.getElementById('mode').innerText='CAR ME HO'; }
+  }
+}
+window.addEventListener('keydown',e=>{ if(e.key.toLowerCase()=='e') toggleCar(); });
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  let camX = player.inCar? car.x : player.x;
+  let camY = player.inCar? car.y : player.y;
+  let offX = canvas.width/2 - camX;
+  let offY = canvas.height/2 - camY;
+
+  // Ground - Green + Road
+  ctx.fillStyle='#1e3a1e'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#2a2a2a';
+  for(let i=0;i<10;i++){
+    ctx.fillRect(i*300+offX%300,0,80,canvas.height);
+    ctx.fillRect(0,i*300+offY%300,canvas.width,80);
+  }
+  // Road lines
+  ctx.fillStyle='#ffcc00';
+  for(let i=0;i<20;i++) ctx.fillRect(i*300+40+offX, canvas.height/2, 30, 4);
+
+  // Buildings
+  buildings.forEach(b=>{
+    ctx.fillStyle=b.color; ctx.fillRect(b.x+offX,b.y+offY,b.w,b.h);
+    ctx.fillStyle='#00ff88'; ctx.fillRect(b.x+offX+10,b.y+offY+10,10,10);
+    ctx.fillRect(b.x+offX+b.w-20,b.y+offY+10,10,10);
+    ctx.fillStyle='#fff'; ctx.font='12px Arial'; ctx.fillText('NIDVIA',b.x+offX+20,b.y+offY+b.h/2);
+  });
+  // Coins
+  coins.forEach(c=>{
+    if(!c.taken){ ctx.fillStyle='#FFD700'; ctx.beginPath(); ctx.arc(c.x+offX,c.y+offY,12,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#000'; ctx.fillText('₹',c.x+offX-4,c.y+offY+4); }
+  });
+  // Log
+  peoples.forEach(p=>{ ctx.fillStyle='#ff9999'; ctx.beginPath(); ctx.arc(p.x+offX,p.y+offY,8,0,Math.PI*2); ctx.fill(); });
+
+  // Car
+  ctx.save(); ctx.translate(car.x+offX,car.y+offY); ctx.rotate(car.angle);
+  ctx.fillStyle= player.inCar? '#00ff88':'#ff3333'; ctx.fillRect(-28,-14,56,28);
+  ctx.fillStyle='#111'; ctx.fillRect(-20,-18,12,6); ctx.fillRect(-20,12,12,6); ctx.fillRect(12,-18,12,6); ctx.fillRect(12,12,12,6);
+  ctx.fillStyle='#aaffff'; ctx.fillRect(18,-10,8,20);
+  ctx.restore();
+  // Player paidal
+  if(!player.inCar){ ctx.fillStyle='#00ccff'; ctx.beginPath(); ctx.arc(player.x+offX,player.y+offY,12,0,Math.PI*2); ctx.fill(); }
+
+  // Police
+  police.forEach(p=>{ ctx.fillStyle='#0066ff'; ctx.fillRect(p.x+offX-20,p.y+offY-10,40,20); ctx.fillStyle='#fff'; ctx.fillText('POLICE',p.x+offX-18,p.y+offY+4); });
+
+  requestAnimationFrame(update);
+}
+
+function update(){
+  if(player.inCar){
+    if(keys['w']) car.speed+=0.4; if(keys['s']) car.speed-=0.4;
+    if(keys['a']) car.angle-=0.05*(car.speed/5); if(keys['d']) car.angle+=0.05*(car.speed/5);
+    if(keys[' ']) car.speed*=0.9;
+    car.speed*=0.98; if(car.speed>8) car.speed=8; if(car.speed<-3) car.speed=-3;
+    car.x+=Math.cos(car.angle)*car.speed; car.y+=Math.sin(car.angle)*car.speed;
+    document.getElementById('speed').innerText=Math.abs(Math.round(car.speed*15));
+    // Coin collect
+    coins.forEach(c=>{ if(!c.taken && Math.hypot(car.x-c.x,car.y-c.y)<40){ c.taken=true; cash+=100; document.getElementById('cash').innerText=cash; }});
+    // Logo ko thokne se Wanted
+    peoples.forEach(p=>{ if(Math.hypot(car.x-p.x,car.y-p.y)<30){ wanted++; document.getElementById('wanted').innerText=wanted; if(wanted>2 && police.length<2) police.push({x:car.x+200,y:car.y}); }});
+  } else {
+    let sp=4; if(keys['w']) player.y-=sp; if(keys['s']) player.y+=sp; if(keys['a']) player.x-=sp; if(keys['d']) player.x+=sp;
+  }
+  // Police picha
+  police.forEach(p=>{ let a=Math.atan2((player.inCar?car.y:player.y)-p.y,(player.inCar?car.x:player.x)-p.x); p.x+=Math.cos(a)*2.5; p.y+=Math.sin(a)*2.5; });
+  draw();
+}
+update();
+</script>
+</body>
+</html>
